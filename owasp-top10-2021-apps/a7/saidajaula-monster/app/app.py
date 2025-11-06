@@ -121,8 +121,22 @@ def admin():
 @app.route("/admin/reports", methods=['GET'])
 def admin_reports():
     # Allow internal callers based on client IP from headers or remote address
+    # Do NOT trust X-Forwarded-For blindly. Only honor it if the immediate
+    # peer (request.remote_addr) is a trusted internal proxy (loopback or
+    # private address). This prevents an external client from spoofing the
+    # header to appear as an internal IP.
     forwarded_for = request.headers.get('X-Forwarded-For', "")
-    client_ip = forwarded_for.split(',')[0] if forwarded_for else request.remote_addr
+    peer = request.remote_addr or ""
+    client_ip = peer
+
+    # If the request came from a trusted internal proxy, it's reasonable to
+    # consider X-Forwarded-For. We consider loopback and common private ranges
+    # as trusted for this check.
+    if forwarded_for:
+        if peer.startswith('127.') or peer == '::1' or peer.startswith('10.') or peer.startswith('192.168.'):
+            # Use the first IP in X-Forwarded-For after trimming spaces
+            client_ip = forwarded_for.split(',')[0].strip()
+
     if client_ip and (
         client_ip.startswith('127.') or
         client_ip.startswith('10.') or
